@@ -55,6 +55,12 @@ class CBarManager {
     // event (Hyprland >= 0.56); always false on 0.55.
     bool overviewHidden(const PHLMONITOR& mon) const;
 
+    // true when the bar on this monitor is not drawn: a solitary fullscreen
+    // client (the compositor skips RENDER_POST_WINDOWS), hide_on_fullscreen over
+    // any covering fullscreen window, or an open overview. Input handlers MUST
+    // use this same gate as rendering, or an invisible bar keeps eating clicks.
+    bool barHidden(const PHLMONITOR& mon) const;
+
     struct SLayout {
         std::vector<IModule*> left, center, right;
     } m_layout;

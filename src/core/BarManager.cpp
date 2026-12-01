@@ -419,6 +419,16 @@ bool CBarManager::overviewHidden(const PHLMONITOR& mon) const {
 #endif
 }
 
+bool CBarManager::barHidden(const PHLMONITOR& mon) const {
+    if (!mon)
+        return false;
+    if (!mon->m_solitaryClient.expired())
+        return true;
+    if (g_cfg.hideOnFullscreen->value() && Compat::monitorHasFullscreen(mon))
+        return true;
+    return overviewHidden(mon);
+}
+
 void CBarManager::onRenderStage(const Event::SRenderStageEvent& ev) {
     // PRE / POST carry no live context; every stage we draw at does.
     if (!ev.context)
@@ -554,9 +564,9 @@ void CBarManager::onMouseButton(const IPointer::SButtonEvent& e, Event::SCallbac
     // A press inside the popup is routed to it; a press anywhere else dismisses
     // the popup and is swallowed (standard click-away semantics).
     if (auto* const POPMOD = moduleWithPopup()) {
-        // Render-gated under an open overview: the menu is invisible, so the
-        // click belongs to the overview — dismiss silently, swallow nothing.
-        if (overviewHidden(POPMOD->popupMonitor().lock())) {
+        // Render-gated (fullscreen or overview): the menu is invisible, so the
+        // click belongs to whatever covers it — dismiss silently, swallow nothing.
+        if (barHidden(POPMOD->popupMonitor().lock())) {
             POPMOD->closePopup();
             return;
         }
@@ -582,15 +592,10 @@ void CBarManager::onMouseButton(const IPointer::SButtonEvent& e, Event::SCallbac
     if (!PMONITOR)
         return;
 
-    // Bar auto-hides over a solitary fullscreen window (RENDER_POST_WINDOWS is
-    // skipped that frame): it is not drawn, so it must not consume or route the
-    // click — that would eat in-app clicks and fire stale hit-region actions.
-    if (!PMONITOR->m_solitaryClient.expired())
-        return;
-
-    // Same rule while hidden under a gloview overview: not drawn, so clicks
-    // belong to the overview, not to stale bar hit regions.
-    if (overviewHidden(PMONITOR))
+    // Not drawn (fullscreen or overview): it must not consume or route the
+    // click — that would eat in-app clicks and fire stale hit-region actions
+    // (e.g. a click on a fullscreen app's top-left switching workspaces).
+    if (barHidden(PMONITOR))
         return;
 
     if (pointClaimedAbove(MOUSE, PMONITOR))
@@ -625,13 +630,9 @@ void CBarManager::onMouseAxis(const IPointer::SAxisEvent& e, Event::SCallbackInf
     if (!PMONITOR)
         return;
 
-    // Not drawn over a solitary fullscreen window: do not swallow the scroll
-    // (else a scroll on a fullscreen app silently dispatches workspace +1/-1).
-    if (!PMONITOR->m_solitaryClient.expired())
-        return;
-
-    // not drawn under an open gloview overview either — same rule
-    if (overviewHidden(PMONITOR))
+    // Not drawn (fullscreen or overview): do not swallow the scroll (else a
+    // scroll on a fullscreen app silently dispatches workspace +1/-1).
+    if (barHidden(PMONITOR))
         return;
 
     if (pointClaimedAbove(MOUSE, PMONITOR))
@@ -666,9 +667,9 @@ void CBarManager::onMouseMove(const Vector2D& pos) {
     // While a popup menu is open it owns hover feedback; the module damages its
     // popup monitor when the highlighted entry changes. Suppress bar hover.
     if (auto* const POPMOD = moduleWithPopup()) {
-        // render-gated under an open overview (RENDER_LAST_MOMENT early-out):
+        // render-gated (RENDER_LAST_MOMENT early-out over fullscreen/overview):
         // an invisible menu must not drive the cursor or its hover highlight
-        if (overviewHidden(POPMOD->popupMonitor().lock()))
+        if (barHidden(POPMOD->popupMonitor().lock()))
             return;
         POPMOD->popupHandleMotion(pos);
         applyCursor(CURSOR_POINTER); // best-effort: the popup area is interactive
@@ -680,11 +681,11 @@ void CBarManager::onMouseMove(const Vector2D& pos) {
 
     if (visible()) {
         if ((newBar = barAt(m_bars, pos))) {
-            // Hidden under an open gloview overview: not drawn, so it must not
+            // Hidden (fullscreen or overview): not drawn, so it must not
             // hijack the cursor, set hover state, or arm the tooltip timer
             // (same rule as onMouseButton/onMouseAxis). Collapse to "off all
             // bars" instead of returning so stale hover/tooltips still clear.
-            if (overviewHidden(newBar->m_monitor.lock()))
+            if (barHidden(newBar->m_monitor.lock()))
                 newBar = nullptr;
             else
                 newBar->hitTest(pos, &newIdx);
